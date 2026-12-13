@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "org.breakthebot"
-version = "1.6.21"
+version = "1.6.22"
 
 repositories {
     mavenCentral()
@@ -69,7 +69,7 @@ tasks.withType<PublishToMavenRepository>().configureEach {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
 }
 
 publishing {

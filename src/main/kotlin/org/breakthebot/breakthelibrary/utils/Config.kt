@@ -27,6 +27,7 @@ data class Config(
     val allianceApiUrl: String = "https://breakthebot.sparked.network/alliances",
     val batchSize: Int = 100,
     val requestTimeOut: Int = 10,
+    val useGzip: Boolean = true,
 )
 
 object ConfigHandler {

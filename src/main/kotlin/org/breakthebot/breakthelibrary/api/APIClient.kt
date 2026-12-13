@@ -43,6 +43,7 @@ import org.breakthebot.breakthelibrary.models.Template
 import org.breakthebot.breakthelibrary.utils.Config
 import org.breakthebot.breakthelibrary.utils.ConfigHandler
 import org.jetbrains.annotations.ApiStatus
+import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -50,6 +51,7 @@ import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
+import java.util.zip.GZIPInputStream
 
 /**
  * Wrapper for interacting with the web APIs in a clean way.
@@ -61,6 +63,9 @@ open class BaseAPIClient(private val json: Json) {
 
     val key: String
         get() = BreakTheLibrary.apiKey
+
+    val useGzip: Boolean
+        get() = ConfigHandler.cfg.useGzip
 
     /** Sends a get request.
      * @param url The url to send the request to.
@@ -76,15 +81,17 @@ open class BaseAPIClient(private val json: Json) {
                 uri(URI(url))
                 header("Content-Type", "application/json")
                 if (useKey) header("Authorization", "Bearer $key")
+                if (useGzip) header("Accept-Encoding", "gzip")
                 timeout(timeout)
             }
             .build()
         try {
-            val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
+            val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).await()
+            val body = decompressResponse(response)
             if (response.statusCode() != 200) {
-                return APIResult.Error(response.body(), response.statusCode())
+                return APIResult.Error(body, response.statusCode())
             }
-            return APIResult.Success(parseString(response.body(), serializer), 200)
+            return APIResult.Success(parseString(body, serializer), 200)
         } catch (_: HttpTimeoutException) {
             return APIResult.Error("Request timed out.", 408)
         } catch (e: Exception) {
@@ -112,13 +119,14 @@ open class BaseAPIClient(private val json: Json) {
                 uri(URI(url))
                 header("Content-Type", "application/json")
                 header("Authorization", "Bearer $key")
+                if (useGzip) header("Accept-Encoding", "gzip")
                 POST(HttpRequest.BodyPublishers.ofString(body))
                 timeout(timeout)
             }
             .build()
         try {
-            val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
-            val body = response.body()
+            val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).await()
+            val body = decompressResponse(response)
             if (response.statusCode() != 200) {
                 // In the context of towny APIs this will almost always be the error message.
                 return APIResult.Error(body, response.statusCode())
@@ -319,6 +327,25 @@ open class BaseAPIClient(private val json: Json) {
     companion object {
         val timeout: Duration
             get() = Duration.ofSeconds(ConfigHandler.cfg.requestTimeOut.toLong())
+
+        fun decompressResponse(
+            response: HttpResponse<ByteArray>,
+        ): String {
+            val body = response.body()
+
+            return when (
+                response.headers()
+                    .firstValue("Content-Encoding")
+                    ?.orElse("")
+                    ?.lowercase()
+            ) {
+                "gzip" -> GZIPInputStream(ByteArrayInputStream(body)).bufferedReader(Charsets.UTF_8).use {
+                    it.readText()
+                }
+
+                else -> body.toString(Charsets.UTF_8)
+            }
+        }
     }
 
     /**
